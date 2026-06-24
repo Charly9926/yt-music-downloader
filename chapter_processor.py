@@ -12,37 +12,44 @@ class ChapterProcessor:
         source_file: Path,
         album_dir: Path,
         chapters: List[Chapter],
-        cover_image: Path | None = None,
+        source_has_cover: bool = False,
     ) -> None:
-
         for index, chapter in enumerate(chapters, start=1):
             output = album_dir / (
                 f"{index:02d} - {sanitize_filename(chapter.title)}.mp3"
             )
-
             start = chapter.start_time
             end = chapter.end_time
 
-            # duración
-            if end == float("inf"):
-                duration_args = []
-            else:
-                duration_args = ["-t", str(end - start)]
-
+            # inputs
             cmd = [
                 "ffmpeg",
                 "-hide_banner",
                 "-loglevel",
                 "error",
                 "-y",
-                "-i",
-                str(source_file),
                 "-ss",
                 str(start),
-                *duration_args,
+                "-i",
+                str(source_file),
             ]
 
-            # AUDIO ENCODE
+            # Mapeos
+            if source_has_cover:
+                cmd += [
+                    "-map",
+                    "0:a:0",
+                    "-map",
+                    "0:v:0",
+                ]
+            else:
+                cmd += ["-map", "0:a:0"]
+
+            # duración
+            if end != float("inf"):
+                cmd += ["-t", str(end - start)]
+
+            # codec audio
             cmd += [
                 "-c:a",
                 "libmp3lame",
@@ -50,19 +57,11 @@ class ChapterProcessor:
                 "0",
             ]
 
-            # =========================
-            # COVER ART (OPCIÓN 1 FIX)
-            # =========================
-            if cover_image and cover_image.exists():
+            # cover art
+            if source_has_cover:
                 cmd += [
-                    "-i",
-                    str(cover_image),
-                    "-map",
-                    "0:a:0",
-                    "-map",
-                    "1:v:0",
                     "-c:v",
-                    "mjpeg",
+                    "copy",  # copia el cover art sin
                     "-id3v2_version",
                     "3",
                     "-metadata:s:v",
@@ -72,12 +71,6 @@ class ChapterProcessor:
                     "-disposition:v",
                     "attached_pic",
                 ]
-            else:
-                cmd += [
-                    "-map",
-                    "0:a:0",
-                ]
 
             cmd.append(str(output))
-
             subprocess.run(cmd, check=True)
